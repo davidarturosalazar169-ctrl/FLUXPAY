@@ -93,5 +93,44 @@ class InventarioController extends Controller
 
         return "Disponible";
 
+
+}
+/**
+ * Obtener productos que alcanzaron su punto de reorden (Stock Bajo o Agotado)
+ */
+public function alertasReorden(Request $request)
+{
+    try {
+        $user = $request->user();
+        
+        if (!$user) {
+            return response()->json(['error' => 'No autorizado'], 401);
+        }
+
+        $negocio = \App\Models\Negocio::where('iduser', $user->id)->first();
+
+        if (!$negocio) {
+            return response()->json(['error' => 'El usuario no tiene un negocio asociado'], 404);
+        }
+
+        // Consulta directa y segura de inventario con stock bajo o agotado
+        $alertas = Inventario::with(['producto.marca'])
+            ->where('idnegocio', $negocio->id)
+            ->where(function($query) {
+                $query->where('estado', 'Bajo')
+                      ->orWhere('estado', 'Agotado')
+                      ->orWhere('stock', '<=', 10);
+            })
+            ->get();
+
+        return response()->json([
+            "total_alertas" => $alertas->count(),
+            "alertas" => $alertas
+        ]);
+
+    } catch (\Exception $e) {
+        \Log::error('ERROR EN ALERTAS REORDEN: ' . $e->getMessage());
+        return response()->json(['error' => $e->getMessage()], 500);
+    }
 }
 }

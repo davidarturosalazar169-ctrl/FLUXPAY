@@ -43,38 +43,40 @@ class NegocioController extends Controller
     }
 
     // ACTUALIZAR
-    public function update(Request $request, $id)
-    {
-        $query = Negocio::where('id', $id);
+    
+public function update(Request $request, $id)
+{
+    $query = Negocio::where('id', $id);
 
-        if ($request->user()->idrol != 1) {
-            $query->where('iduser', $request->user()->id);
-        }
-
-        $negocio = $query->firstOrFail();
-
-        if ($request->has('status') && $request->user()->idrol != 1) {
-            return response()->json([
-                'message' => 'Solo un administrador puede cambiar el estado del negocio.'
-            ], 403);
-        }
-
-        $request->validate([
-            'nombre' => 'required',
-            'descripcion' => 'nullable',
-            'telefono' => 'nullable',
-            'status' => 'nullable|integer|in:0,1,2',
-        ]);
-
-        $negocio->update([
-            'nombre' => $request->nombre,
-            'descripcion' => $request->descripcion,
-            'telefono' => $request->telefono,
-            'status' => $request->status ?? $negocio->status
-        ]);
-
-        return response()->json($negocio);
+    if ($request->user()->idrol != 1) {
+        $query->where('iduser', $request->user()->id);
     }
+
+    $negocio = $query->firstOrFail();
+
+    if ($request->has('status') && $request->user()->idrol != 1) {
+        return response()->json([
+            'message' => 'No tienes permiso para cambiar el estado.'
+        ], 403);
+    }
+
+    $datos = $request->validate([
+        'nombre' => 'required|string|max:255',
+        'descripcion' => 'nullable|string',
+        'telefono' => 'nullable|string|max:20',
+        'rfc' => 'nullable|string|max:13',
+        'codigo_postal' => 'nullable|string|max:10',
+        'status' => 'sometimes|integer|in:0,1,2',
+    ]);
+
+    $negocio->update($datos);
+
+    return response()->json([
+        'message' => 'Negocio actualizado correctamente',
+        'negocio' => $negocio->fresh()
+    ]);
+}
+
 
     // ELIMINAR
     public function destroy(Request $request, $id)

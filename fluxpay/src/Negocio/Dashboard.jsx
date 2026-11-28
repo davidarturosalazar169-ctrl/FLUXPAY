@@ -7,7 +7,7 @@ import * as XLSX from "xlsx";
 import axios from "axios";
 
 export default function DashboardNegocio() {
-  const [mesSeleccionado, setMesSeleccionado] = useState("Todos");
+  const [mesSeleccionado, setMesSeleccionado] = useState("todos");
   const [activeTooltip, setActiveTooltip] = useState(null);
 
   // ESTADOS
