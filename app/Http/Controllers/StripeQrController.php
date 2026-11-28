@@ -11,6 +11,7 @@ use Stripe\PaymentIntent;
 class StripeQRController extends Controller
 {
 
+
     // CREAR PEDIDO ANTES DEL QR
     public function crearPedido(Request $request)
     {
@@ -105,121 +106,343 @@ class StripeQRController extends Controller
 
 
     }
-public function confirmarPago(Request $request)
-{
-    Stripe::setApiKey(env('STRIPE_SECRET'));
 
-    $paymentIntent = PaymentIntent::retrieve(
-        $request->payment_intent
-    );
 
-    if ($paymentIntent->status != "succeeded") {
+
+
+
+
+    public function crearCheckout(Request $request)
+    {
+
+        Stripe::setApiKey(env('STRIPE_SECRET'));
+
+
+        $productos = $request->productos;
+
+
+        $monto = $request->total * 100;
+
+
+
+        $paymentIntent = PaymentIntent::create([
+
+
+            'amount'=>$monto,
+
+
+            'currency'=>'mxn',
+
+
+            'payment_method_types'=>[
+
+                'card'
+
+            ],
+
+
+
+            'metadata'=>[
+
+
+                'idnegocio'=>$request->idnegocio,
+
+
+                'iduser'=>$request->iduser,
+
+
+                'pedido_id'=>$request->pedido_id,
+
+
+                'productos'=>json_encode($productos)
+
+
+            ]
+
+
+        ]);
+
+
+
 
         return response()->json([
-            "status" => $paymentIntent->status
-        ]);
-    }
 
-    $metadata = $paymentIntent->metadata;
+            'client_secret'=>$paymentIntent->client_secret,
 
-    // VERIFICAR QUE STRIPE TENGA EL PEDIDO
-    if (empty($metadata->pedido_id)) {
+            'payment_intent_id'=>$paymentIntent->id
 
-        return response()->json([
-            "error" => "El PaymentIntent no tiene pedido_id en metadata"
-        ], 400);
-    }
-
-    // CAMBIAR PEDIDO A PAGADO
-    DB::table('pedidos')
-        ->where('id', $metadata->pedido_id)
-        ->update([
-            'status' => 'pagado',
-            'updated_at' => now()
         ]);
 
-    // BUSCAR SI EL MOVIMIENTO YA EXISTE
-    $existe = DB::table('movimiento')
+
+    }
+
+
+
+
+
+
+
+    public function confirmarPago(Request $request)
+    {
+
+
+        Stripe::setApiKey(env('STRIPE_SECRET'));
+
+
+
+        $paymentIntent = PaymentIntent::retrieve(
+
+            $request->payment_intent
+
+        );
+
+
+
+        if($paymentIntent->status != "succeeded"){
+
+
+            return response()->json([
+
+                "status"=>$paymentIntent->status
+
+            ]);
+
+
+        }
+
+
+
+        $existe = DB::table('movimiento')
         ->where(
             'stripe_payment_intent',
             $paymentIntent->id
         )
         ->first();
 
-    if ($existe) {
+
+
+        if($existe){
+
+
+            return response()->json([
+
+                "status"=>"already_saved",
+
+                "movimiento_id"=>$existe->id
+
+            ]);
+
+
+        }
+
+
+
+        $metadata = $paymentIntent->metadata;
+
+
+
+        $productos=json_decode(
+
+            $metadata->productos,
+
+            true
+
+        );
+
+
+
+
+        $movimiento=DB::table('movimiento')->insertGetId([
+
+
+            'idnegocio'=>$metadata->idnegocio,
+
+
+            'iduser'=>$metadata->iduser,
+
+
+            'monto_total'=>$paymentIntent->amount / 100,
+
+
+            'comision'=>0,
+
+
+            'metodo_pago'=>'tarjeta',
+
+
+            'referencia_pago'=>$paymentIntent->id,
+
+
+            'stripe_payment_intent'=>$paymentIntent->id,
+
+
+            'stripe_status'=>$paymentIntent->status,
+
+
+            'status'=>1,
+
+
+            'fecha_movimiento'=>now(),
+
+
+            'created_at'=>now(),
+
+
+            'updated_at'=>now()
+
+
+        ]);
+
+
+
+
+
+        foreach($productos as $producto){
+
+
+
+            DB::table('detalle_movimientos')->insert([
+
+
+                'idmovimiento'=>$movimiento,
+
+
+                'idproducto'=>$producto['idproducto'],
+
+
+                'cantidad'=>$producto['cantidad'],
+
+
+                'precio_unitario'=>$producto['precio'],
+
+
+                'subtotal'=>$producto['subtotal'],
+
+
+                'status'=>1,
+
+
+                'created_at'=>now(),
+
+
+                'updated_at'=>now()
+
+
+            ]);
+
+
+        }
+
+
+
 
         return response()->json([
-            "status" => "already_saved",
-            "movimiento_id" => $existe->id,
-            "pedido_id" => $metadata->pedido_id
-        ]);
-    }
 
-    $productos = json_decode(
-        $metadata->productos,
-        true
-    );
+            "status"=>"succeeded",
 
-    $movimiento = DB::table('movimiento')->insertGetId([
-
-        'idnegocio' => $metadata->idnegocio,
-
-        'iduser' => $metadata->iduser,
-
-        'monto_total' => $paymentIntent->amount / 100,
-
-        'comision' => 0,
-
-        'metodo_pago' => 'tarjeta',
-
-        'referencia_pago' => $paymentIntent->id,
-
-        'stripe_payment_intent' => $paymentIntent->id,
-
-        'stripe_status' => $paymentIntent->status,
-
-        'status' => 1,
-
-        'fecha_movimiento' => now(),
-
-        'created_at' => now(),
-
-        'updated_at' => now()
-
-    ]);
-
-    foreach ($productos as $producto) {
-
-        DB::table('detalle_movimientos')->insert([
-
-            'idmovimiento' => $movimiento,
-
-            'idproducto' => $producto['idproducto'],
-
-            'cantidad' => $producto['cantidad'],
-
-            'precio_unitario' => $producto['precio'],
-
-            'subtotal' => $producto['subtotal'],
-
-            'status' => 1,
-
-            'created_at' => now(),
-
-            'updated_at' => now()
+            "movimiento_id"=>$movimiento
 
         ]);
+
+
+
     }
 
-    return response()->json([
-
-        "status" => "succeeded",
-
-        "movimiento_id" => $movimiento,
-
-        "pedido_id" => $metadata->pedido_id
-
+public function guardarTransaccionQR(Request $request)
+{
+    $request->validate([
+        'payment_intent' => ['required', 'string'],
     ]);
+
+    try {
+        Stripe::setApiKey(env('STRIPE_SECRET'));
+
+        // Verificar el pago directamente con Stripe
+        $paymentIntent = PaymentIntent::retrieve(
+            $request->payment_intent
+        );
+
+        if ($paymentIntent->status !== 'succeeded') {
+            return response()->json([
+                'message' => 'El pago todavía no ha sido confirmado.',
+                'status' => $paymentIntent->status
+            ], 400);
+        }
+
+        $metadata = $paymentIntent->metadata;
+
+        $productos = json_decode(
+            $metadata->productos ?? '[]',
+            true
+        );
+
+        if (empty($productos)) {
+            return response()->json([
+                'message' => 'No se encontraron productos.'
+            ], 422);
+        }
+
+        $resultado = DB::transaction(function () use (
+            $paymentIntent,
+            $metadata,
+            $productos
+        ) {
+            // Evitar movimientos duplicados
+            $existe = DB::table('movimiento')
+                ->where('stripe_payment_intent', $paymentIntent->id)
+                ->first();
+
+            if ($existe) {
+                return [
+                    'status' => 'already_saved',
+                    'movimiento_id' => $existe->id
+                ];
+            }
+
+            // Guardar movimiento
+            $movimiento = DB::table('movimiento')->insertGetId([
+                'idnegocio' => $metadata->idnegocio,
+                'iduser' => $metadata->iduser,
+                'monto_total' => $paymentIntent->amount / 100,
+                'comision' => 0,
+                'metodo_pago' => 'tarjeta',
+                'referencia_pago' => $paymentIntent->id,
+                'stripe_payment_intent' => $paymentIntent->id,
+                'stripe_status' => $paymentIntent->status,
+                'status' => 1,
+                'fecha_movimiento' => now(),
+                'created_at' => now(),
+                'updated_at' => now()
+            ]);
+
+            // Guardar detalles
+            foreach ($productos as $producto) {
+                DB::table('detalle_movimientos')->insert([
+                    'idmovimiento' => $movimiento,
+                    'idproducto' => $producto['idproducto'],
+                    'cantidad' => $producto['cantidad'],
+                    'precio_unitario' => $producto['precio'],
+                    'subtotal' => $producto['subtotal'],
+                    'status' => 1,
+                    'created_at' => now(),
+                    'updated_at' => now()
+                ]);
+            }
+
+            return [
+                'status' => 'succeeded',
+                'movimiento_id' => $movimiento
+            ];
+        });
+
+        return response()->json($resultado);
+
+    } catch (\Throwable $e) {
+        return response()->json([
+            'message' => 'Error al guardar la transacción QR.',
+            'error' => $e->getMessage()
+        ], 500);
+    }
 }
 
 }
