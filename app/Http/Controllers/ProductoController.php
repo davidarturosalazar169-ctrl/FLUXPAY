@@ -20,7 +20,7 @@ class ProductoController extends Controller
     }
 
     /**
-     * LISTAR PRODUCTOS
+     * LISTAR PRODUCTOS (¡Aquí agregamos el 'inventario'!)
      */
     public function index(Request $request)
     {
@@ -34,7 +34,8 @@ class ProductoController extends Controller
                 ], 404);
             }
 
-            $productos = Producto::with('marca')
+            // MODIFICACIÓN SEGURA: Añadimos 'inventario' para que traiga el stock y reorden
+            $productos = Producto::with(['marca', 'inventario'])
                 ->where('idnegocio', $negocio->id)
                 ->get();
 
@@ -66,6 +67,8 @@ class ProductoController extends Controller
                 'idmarca'      => 'required|integer',
                 'tipoProducto' => 'required|string',
                 'precio'       => 'required|numeric',
+                'stock'        => 'sometimes|integer|min:0',        // Opcional por si viene del form
+                'stock_minimo' => 'sometimes|integer|min:0',        // Opcional por si viene del form
             ]);
 
             // Obtener negocio real del usuario
@@ -86,17 +89,24 @@ class ProductoController extends Controller
             // Crear producto
             $producto = Producto::create($validated);
 
-            // Crear inventario automáticamente
+            // Capturar stock y stock_minimo enviados (o usar valores por defecto si no vienen)
+            $stockInicial = $request->input('stock', 25);
+            $stockMinimo = $request->input('stock_minimo', 10);
+            
+            // Calcular estado inicial basado en tu regla de negocio
+            $estadoInicial = $stockInicial <= 0 ? 'Agotado' : ($stockInicial <= $stockMinimo ? 'Bajo' : 'Disponible');
+
+            // Crear inventario automáticamente ligado al producto
             Inventario::create([
                 'idproducto'    => $producto->id,
                 'idnegocio'     => $negocio->id,
-                'stock'         => 0,
-                'stock_minimo'  => 10,
+                'stock'         => $stockInicial,
+                'stock_minimo'  => $stockMinimo,
                 'en_produccion' => 0,
-                'estado'        => 'Agotado'
+                'estado'        => $estadoInicial
             ]);
 
-            return response()->json($producto, 201);
+            return response()->json($producto->load(['marca', 'inventario']), 201);
 
         } catch (\Exception $e) {
 
@@ -144,14 +154,31 @@ class ProductoController extends Controller
                 'idmarca'      => 'required|integer',
                 'tipoProducto' => 'required|string',
                 'precio'       => 'required|numeric',
+                'stock'        => 'sometimes|integer|min:0',
+                'stock_minimo' => 'sometimes|integer|min:0',
             ]);
 
-            // Actualizar
+            // Actualizar datos del producto
             $producto->update($validated);
+
+            // Actualizar también el inventario si el usuario modificó stock o stock_minimo
+            $inventario = Inventario::where('idproducto', $producto->id)->first();
+            if ($inventario) {
+                $nuevoStock = $request->has('stock') ? $request->stock : $inventario->stock;
+                $nuevoMinimo = $request->has('stock_minimo') ? $request->stock_minimo : $inventario->stock_minimo;
+                
+                $nuevoEstado = $nuevoStock <= 0 ? 'Agotado' : ($nuevoStock <= $nuevoMinimo ? 'Bajo' : 'Disponible');
+
+                $inventario->update([
+                    'stock'        => $nuevoStock,
+                    'stock_minimo' => $nuevoMinimo,
+                    'estado'       => $nuevoEstado
+                ]);
+            }
 
             return response()->json([
                 'message' => 'Producto actualizado correctamente',
-                'producto' => $producto
+                'producto' => $producto->load(['marca', 'inventario'])
             ]);
 
         } catch (\Exception $e) {

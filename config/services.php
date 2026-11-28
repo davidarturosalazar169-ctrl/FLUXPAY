@@ -34,5 +34,14 @@ return [
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
     ],
+    'stripe' => [
+    'secret' => env('STRIPE_SECRET'),
+    ],
+    
+    'stripe_suscripcion' => [
+    'secret' => env('STRIPE_SUSCRIPCION_SECRET'),
+    'public_key' => env('STRIPE_SUSCRIPCION_PUBLIC_KEY'),
+    'webhook_secret' => env('STRIPE_SUSCRIPCION_WEBHOOK_SECRET'),
+    ],
 
 ];

@@ -78,8 +78,12 @@ Route::middleware(['auth:sanctum', 'rol:1'])->group(function () {
     Route::patch('/admin/notificaciones/leer-todas', [AdminNotificationController::class, 'markAllAsRead']);
 });
 //INVENTARIO
-Route::get('/inventario', [InventarioController::class, 'index']);
-Route::get('/inventario/sincronizar', [InventarioController::class, 'sincronizar']);
+// 2. Crea un grupo separado para el inventario del negocio (solo requiere estar autenticado)
+Route::middleware(['auth:sanctum'])->group(function () {
+    Route::get('/inventario', [InventarioController::class, 'index']);
+    Route::get('/inventario/sincronizar', [InventarioController::class, 'sincronizar']);
+    Route::get('/inventario/alertas', [InventarioController::class, 'alertasReorden']); // <-- Aquí queda perfecta
+});
 /*
 |--------------------------------------------------------------------------
 | ROLES Y PERMISOS
@@ -138,6 +142,13 @@ Route::middleware('auth:sanctum')->prefix('tienda/dashboard')->group(function ()
     Route::get('productos', [TiendaClienteDashController::class, 'productos']);
     Route::get('ingresos', [TiendaClienteDashController::class, 'ingresos']);
     Route::get('resumen', [TiendaClienteDashController::class, 'resumen']);
+    // NUEVA RUTA
+    Route::get('top-productos', [TiendaClienteDashController::class, 'topProductos' ]);
+    Route::get('estadisticas', [TiendaClienteDashController::class, 'estadisticas']);
+     Route::get('ventas-diarias', [TiendaClienteDashController::class, 'ventasDiarias']);
+     Route::get('ultimas-transacciones', [TiendaClienteDashController::class, 'ultimasTransacciones']);
+    Route::get('alertas-inventario', [TiendaClienteDashController::class, 'alertasInventario']);
+    
 });
 
 /*
