@@ -22,7 +22,11 @@ use App\Http\Controllers\StripeController;
 use App\Http\Controllers\Api\InventarioController;
 use App\Http\Controllers\Api\AdminNotificationController;
 use App\Http\Controllers\RenderControllerPrueba;
-
+use App\Http\Controllers\SuscripcionController;
+use App\Http\Controllers\SuscripcionStripeController;
+use App\Http\Controllers\SuscripcionWebhookController;
+use App\Http\Controllers\Api\DireccionController;
+use App\Http\Controllers\Api\CambioPasswordController;
 /*
 |--------------------------------------------------------------------------
 | TEST
@@ -253,3 +257,49 @@ Route::post('/crear-pago-oxxo', [
     StripeOxxoController::class,
     'crear'
 ]);
+
+
+/*
+|--------------------------------------------------------------------------
+| SUSCRIPCIONES 
+|--------------------------------------------------------------------------
+*/
+Route::middleware('auth:sanctum')->get(
+    '/negocio/suscripcion',
+    [SuscripcionController::class, 'index']
+);
+Route::middleware('auth:sanctum')->post(
+    '/negocio/suscripcion/checkout',
+    [SuscripcionStripeController::class, 'crearCheckout']
+);
+Route::middleware('auth:sanctum')->post(
+    '/negocio/suscripcion/recuperar',
+    [\App\Http\Controllers\SuscripcionStripeController::class, 'recuperarPago']
+);
+Route::post(
+    '/negocio/suscripcion/webhook',
+    [SuscripcionWebhookController::class, 'recibir']
+);
+
+
+
+
+// Estas rutas deben estar dentro de auth:sanctum
+Route::middleware('auth:sanctum')->group(function () {
+
+    Route::get(
+        '/negocios/{id}/direccion',
+        [DireccionController::class, 'show']
+    );
+
+    Route::put(
+        '/negocios/{id}/direccion',
+        [DireccionController::class, 'update']
+    );
+
+    Route::put(
+        '/usuario/cambiar-password',
+        [CambioPasswordController::class, 'actualizar']
+    );
+
+});
