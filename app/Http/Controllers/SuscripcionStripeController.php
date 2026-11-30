@@ -58,13 +58,26 @@ class SuscripcionStripeController extends Controller
         // El plan actual se conserva hasta confirmar el nuevo pago.
 
         $stripe = new StripeClient(
-            config('services.stripe_suscripcion.secret')
+            config('services.stripe.secret')
         );
 
-        $frontend = rtrim(
-            config('app.frontend_url', 'http://localhost:5173'),
-            '/'
-        );
+// Detectar el frontend que inició la solicitud.
+$origin = $request->header('Origin');
+
+$frontendsPermitidos = [
+    'http://localhost:5173',
+    'http://localhost:5174',
+    'http://127.0.0.1:5173',
+    'https://fluxpay-frontend-dun.vercel.app',
+];
+
+if (!in_array($origin, $frontendsPermitidos, true)) {
+    return response()->json([
+        'message' => 'Origen del frontend no autorizado.'
+    ], 403);
+}
+
+$frontend = rtrim($origin, '/');
 
         try {
             $sesion = $stripe->checkout->sessions->create([
@@ -155,7 +168,7 @@ if (!$usuario) {
             // Consultar directamente a Stripe.
             // Esta operación NO realiza ningún cobro.
             $stripe = new StripeClient(
-                config('services.stripe_suscripcion.secret')
+                config('services.stripe.secret')
             );
 
             $sesion = $stripe->checkout->sessions->retrieve(

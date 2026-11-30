@@ -5,13 +5,52 @@ namespace App\Http\Controllers;
 use App\Models\ClienteNegocio;
 use App\Models\Negocio;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ClienteNegocioController extends Controller
 {
+    /**
+     * Obtener el negocio del usuario autenticado.
+     */
     private function obtenerNegocioUsuario(Request $request)
     {
-        // Configuración temporal para pruebas con el usuario 2.
-        return Negocio::where('iduser', 2)->first();
+        $usuario = $request->user();
+
+        if (!$usuario) {
+            return null;
+        }
+
+        return Negocio::where('iduser', $usuario->id)->first();
+    }
+
+    /**
+     * Verificar si el negocio tiene una suscripción Premium vigente.
+     */
+    private function negocioTienePremium($idNegocio)
+    {
+        $suscripcion = DB::table('planesnegocio as pn')
+            ->join('plan as p', 'pn.idplan', '=', 'p.id')
+            ->where('pn.idnegocio', $idNegocio)
+            ->where('pn.status', 'activa')
+            ->where('pn.fecha_inicio', '<=', now())
+            ->where('pn.fecha_fin', '>', now())
+            ->orderByDesc('pn.id')
+            ->select('p.nombre')
+            ->first();
+
+        return $suscripcion &&
+            strtolower(trim($suscripcion->nombre)) === 'premium';
+    }
+
+    /**
+     * Respuesta cuando el negocio no tiene Premium.
+     */
+    private function accesoDenegado()
+    {
+        return response()->json([
+            'error' => 'La gestión de clientes está disponible únicamente en el plan Premium.',
+            'plan_requerido' => 'Premium'
+        ], 403);
     }
 
     // CONSULTAR: listar clientes del negocio.
@@ -23,6 +62,10 @@ class ClienteNegocioController extends Controller
             return response()->json([
                 'error' => 'El usuario no tiene un negocio asociado.',
             ], 404);
+        }
+
+        if (!$this->negocioTienePremium($negocio->id)) {
+            return $this->accesoDenegado();
         }
 
         $clientes = ClienteNegocio::where('idnegocio', $negocio->id)
@@ -41,6 +84,10 @@ class ClienteNegocioController extends Controller
             return response()->json([
                 'error' => 'El usuario no tiene un negocio asociado.',
             ], 404);
+        }
+
+        if (!$this->negocioTienePremium($negocio->id)) {
+            return $this->accesoDenegado();
         }
 
         $validated = $request->validate([
@@ -70,6 +117,10 @@ class ClienteNegocioController extends Controller
             return response()->json([
                 'error' => 'El negocio no existe.',
             ], 404);
+        }
+
+        if (!$this->negocioTienePremium($negocio->id)) {
+            return $this->accesoDenegado();
         }
 
         $cliente = ClienteNegocio::where('id', $id)
@@ -105,6 +156,10 @@ class ClienteNegocioController extends Controller
             return response()->json([
                 'error' => 'El negocio no existe.',
             ], 404);
+        }
+
+        if (!$this->negocioTienePremium($negocio->id)) {
+            return $this->accesoDenegado();
         }
 
         $cliente = ClienteNegocio::where('id', $id)

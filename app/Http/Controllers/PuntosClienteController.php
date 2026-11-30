@@ -13,23 +13,59 @@ class PuntosClienteController extends Controller
     /**
      * Obtener el negocio del usuario autenticado.
      */
-private function obtenerNegocio()
-{
-    $usuario = auth('sanctum')->user();
+    private function obtenerNegocio()
+    {
+        $usuario = auth('sanctum')->user();
 
-    if (!$usuario) {
-        return null;
+        if (!$usuario) {
+            return null;
+        }
+
+        return Negocio::where('iduser', $usuario->id)->first();
     }
 
-    return Negocio::where('iduser', $usuario->id)->first();
-}
+    /**
+     * Verificar si el negocio tiene una suscripción Premium vigente.
+     */
+    private function negocioTienePremium($idNegocio)
+    {
+        $suscripcion = DB::table('planesnegocio as pn')
+            ->join('plan as p', 'pn.idplan', '=', 'p.id')
+            ->where('pn.idnegocio', $idNegocio)
+            ->where('pn.status', 'activa')
+            ->where('pn.fecha_inicio', '<=', now())
+            ->where('pn.fecha_fin', '>', now())
+            ->orderByDesc('pn.id')
+            ->select('p.nombre')
+            ->first();
+
+        return $suscripcion &&
+            strtolower(trim($suscripcion->nombre)) === 'premium';
+    }
 
     /**
      * Consultar los puntos disponibles de un cliente.
      */
     public function consultar($id)
     {
-        $cliente = ClienteNegocio::find($id);
+        $negocio = $this->obtenerNegocio();
+
+        if (!$negocio) {
+            return response()->json([
+                'message' => 'No se encontró el negocio.'
+            ], 404);
+        }
+
+        if (!$this->negocioTienePremium($negocio->id)) {
+            return response()->json([
+                'message' => 'El sistema de puntos está disponible únicamente en el plan Premium.',
+                'plan_requerido' => 'Premium'
+            ], 403);
+        }
+
+        $cliente = ClienteNegocio::where('id', $id)
+            ->where('idnegocio', $negocio->id)
+            ->first();
 
         if (!$cliente) {
             return response()->json([
@@ -57,6 +93,13 @@ private function obtenerNegocio()
             ], 404);
         }
 
+        if (!$this->negocioTienePremium($negocio->id)) {
+            return response()->json([
+                'message' => 'El sistema de puntos está disponible únicamente en el plan Premium.',
+                'plan_requerido' => 'Premium'
+            ], 403);
+        }
+
         $configuracion = ConfiguracionPuntos::where(
             'idnegocio',
             $negocio->id
@@ -74,36 +117,43 @@ private function obtenerNegocio()
     /**
      * Guardar o actualizar la configuración de puntos.
      */
-    
-public function guardarConfiguracion(Request $request)
-{
-    $datos = $request->validate([
-        'puntos_por_compra' => ['required', 'integer', 'min:1'],
-        'puntos_para_canjear' => ['required', 'integer', 'min:1'],
-        'cantidad_de_pesos' => ['required', 'numeric', 'min:0.01'],
-    ]);
+    public function guardarConfiguracion(Request $request)
+    {
+        $datos = $request->validate([
+            'puntos_por_compra' => ['required', 'integer', 'min:1'],
+            'puntos_para_canjear' => ['required', 'integer', 'min:1'],
+            'cantidad_de_pesos' => ['required', 'numeric', 'min:0.01'],
+        ]);
 
-    $negocio = $this->obtenerNegocio();
+        $negocio = $this->obtenerNegocio();
 
-    if (!$negocio) {
-        return response()->json(['message' => 'No se encontró el negocio.'], 404);
+        if (!$negocio) {
+            return response()->json([
+                'message' => 'No se encontró el negocio.'
+            ], 404);
+        }
+
+        if (!$this->negocioTienePremium($negocio->id)) {
+            return response()->json([
+                'message' => 'El sistema de puntos está disponible únicamente en el plan Premium.',
+                'plan_requerido' => 'Premium'
+            ], 403);
+        }
+
+        $configuracion = ConfiguracionPuntos::updateOrCreate(
+            ['idnegocio' => $negocio->id],
+            [
+                'puntos_por_compra' => $datos['puntos_por_compra'],
+                'puntos_para_canjear' => $datos['puntos_para_canjear'],
+                'cantidad_de_pesos' => $datos['cantidad_de_pesos'],
+            ]
+        );
+
+        return response()->json([
+            'message' => 'Configuración de puntos guardada correctamente.',
+            'configuracion' => $configuracion
+        ]);
     }
-
-    $configuracion = ConfiguracionPuntos::updateOrCreate(
-        ['idnegocio' => $negocio->id],
-        [
-            'puntos_por_compra' => $datos['puntos_por_compra'],
-            'puntos_para_canjear' => $datos['puntos_para_canjear'],
-            'cantidad_de_pesos' => $datos['cantidad_de_pesos'],
-        ]
-    );
-
-    return response()->json([
-        'message' => 'Configuración de puntos guardada correctamente.',
-        'configuracion' => $configuracion
-    ]);
-}
-
 
     /**
      * Acumular puntos según la configuración del negocio.
@@ -114,11 +164,27 @@ public function guardarConfiguracion(Request $request)
             'cliente_id' => ['required', 'integer', 'min:1'],
         ]);
 
-        return DB::transaction(function () use ($datos) {
-            $cliente = ClienteNegocio::where(
-                'id',
-                $datos['cliente_id']
-            )->lockForUpdate()->first();
+        $negocio = $this->obtenerNegocio();
+
+        if (!$negocio) {
+            return response()->json([
+                'message' => 'No se encontró el negocio.'
+            ], 404);
+        }
+
+        if (!$this->negocioTienePremium($negocio->id)) {
+            return response()->json([
+                'message' => 'El sistema de puntos está disponible únicamente en el plan Premium.',
+                'plan_requerido' => 'Premium'
+            ], 403);
+        }
+
+        return DB::transaction(function () use ($datos, $negocio) {
+
+            $cliente = ClienteNegocio::where('id', $datos['cliente_id'])
+                ->where('idnegocio', $negocio->id)
+                ->lockForUpdate()
+                ->first();
 
             if (!$cliente) {
                 return response()->json([
@@ -128,7 +194,7 @@ public function guardarConfiguracion(Request $request)
 
             $configuracion = ConfiguracionPuntos::where(
                 'idnegocio',
-                $cliente->idnegocio
+                $negocio->id
             )->first();
 
             if (!$configuracion) {
@@ -137,7 +203,7 @@ public function guardarConfiguracion(Request $request)
                 ], 422);
             }
 
-$puntosAgregados = (int) $configuracion->puntos_por_compra;
+            $puntosAgregados = (int) $configuracion->puntos_por_compra;
 
             $cliente->puntos = (int) $cliente->puntos + $puntosAgregados;
             $cliente->save();
@@ -161,11 +227,27 @@ $puntosAgregados = (int) $configuracion->puntos_por_compra;
             'puntos' => ['required', 'integer', 'min:1'],
         ]);
 
-        return DB::transaction(function () use ($datos) {
-            $cliente = ClienteNegocio::where(
-                'id',
-                $datos['cliente_id']
-            )->lockForUpdate()->first();
+        $negocio = $this->obtenerNegocio();
+
+        if (!$negocio) {
+            return response()->json([
+                'message' => 'No se encontró el negocio.'
+            ], 404);
+        }
+
+        if (!$this->negocioTienePremium($negocio->id)) {
+            return response()->json([
+                'message' => 'El sistema de puntos está disponible únicamente en el plan Premium.',
+                'plan_requerido' => 'Premium'
+            ], 403);
+        }
+
+        return DB::transaction(function () use ($datos, $negocio) {
+
+            $cliente = ClienteNegocio::where('id', $datos['cliente_id'])
+                ->where('idnegocio', $negocio->id)
+                ->lockForUpdate()
+                ->first();
 
             if (!$cliente) {
                 return response()->json([
@@ -175,7 +257,7 @@ $puntosAgregados = (int) $configuracion->puntos_por_compra;
 
             $configuracion = ConfiguracionPuntos::where(
                 'idnegocio',
-                $cliente->idnegocio
+                $negocio->id
             )->first();
 
             if (!$configuracion) {

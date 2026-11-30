@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use App\Models\Producto;
 use App\Models\Inventario;
 use App\Models\Negocio;
@@ -10,7 +12,7 @@ use App\Models\Negocio;
 class ProductoController extends Controller
 {
     /**
-     * Obtener el negocio del usuario autenticado
+     * Obtener el negocio del usuario autenticado.
      */
     private function obtenerNegocioUsuario(Request $request)
     {
@@ -20,12 +22,41 @@ class ProductoController extends Controller
     }
 
     /**
-     * LISTAR PRODUCTOS (¡Aquí agregamos el 'inventario'!)
+     * Obtener la suscripción activa del negocio.
+     */
+    private function obtenerSuscripcionActiva($idNegocio)
+    {
+        return DB::table('planesnegocio as pn')
+            ->join('plan as p', 'p.id', '=', 'pn.idplan')
+            ->where('pn.idnegocio', $idNegocio)
+            ->where('pn.status', 'activa')
+            ->where('pn.fecha_inicio', '<=', now())
+            ->where('pn.fecha_fin', '>', now())
+            ->orderByDesc('pn.fecha_fin')
+            ->select('p.nombre as nombre_plan')
+            ->first();
+    }
+
+    /**
+     * Identificar el tipo de plan.
+     */
+    private function obtenerTipoPlan($idNegocio)
+    {
+        $suscripcion = $this->obtenerSuscripcionActiva($idNegocio);
+
+        if (!$suscripcion) {
+            return null;
+        }
+
+        return strtolower(trim($suscripcion->nombre_plan));
+    }
+
+    /**
+     * LISTAR PRODUCTOS.
      */
     public function index(Request $request)
     {
         try {
-
             $negocio = $this->obtenerNegocioUsuario($request);
 
             if (!$negocio) {
@@ -34,7 +65,6 @@ class ProductoController extends Controller
                 ], 404);
             }
 
-            // MODIFICACIÓN SEGURA: Añadimos 'inventario' para que traiga el stock y reorden
             $productos = Producto::with(['marca', 'inventario'])
                 ->where('idnegocio', $negocio->id)
                 ->get();
@@ -50,13 +80,13 @@ class ProductoController extends Controller
             ]);
 
             return response()->json([
-                'error' => $e->getMessage()
+                'error' => 'Error al consultar los productos'
             ], 500);
         }
     }
 
     /**
-     * CREAR PRODUCTO
+     * CREAR PRODUCTO.
      */
     public function store(Request $request)
     {
@@ -66,12 +96,11 @@ class ProductoController extends Controller
                 'nombre'       => 'required|string',
                 'idmarca'      => 'required|integer',
                 'tipoProducto' => 'required|string',
-                'precio'       => 'required|numeric',
-                'stock'        => 'sometimes|integer|min:0',        // Opcional por si viene del form
-                'stock_minimo' => 'sometimes|integer|min:0',        // Opcional por si viene del form
+                'precio'       => 'required|numeric|min:0',
+                'stock'        => 'sometimes|integer|min:0',
+                'stock_minimo' => 'sometimes|integer|min:0',
             ]);
 
-            // Obtener negocio real del usuario
             $negocio = $this->obtenerNegocioUsuario($request);
 
             if (!$negocio) {
@@ -80,33 +109,102 @@ class ProductoController extends Controller
                 ], 404);
             }
 
-            // Asignar negocio correcto
-            $validated['idnegocio'] = $negocio->id;
+            $producto = DB::transaction(function () use (
+                $request,
+                $negocio,
+                $validated
+            ) {
 
-            // Forzar status a 1
-            $validated['status'] = 1;
+                // Bloquear el negocio mientras se verifica el límite.
+                $negocioBloqueado = Negocio::where('id', $negocio->id)
+                    ->lockForUpdate()
+                    ->first();
 
-            // Crear producto
-            $producto = Producto::create($validated);
+                if (!$negocioBloqueado) {
+                    throw new \Exception('No se encontró el negocio');
+                }
 
-            // Capturar stock y stock_minimo enviados (o usar valores por defecto si no vienen)
-            $stockInicial = $request->input('stock', 25);
-            $stockMinimo = $request->input('stock_minimo', 10);
-            
-            // Calcular estado inicial basado en tu regla de negocio
-            $estadoInicial = $stockInicial <= 0 ? 'Agotado' : ($stockInicial <= $stockMinimo ? 'Bajo' : 'Disponible');
+                // Verificar suscripción activa.
+                $plan = $this->obtenerTipoPlan($negocio->id);
 
-            // Crear inventario automáticamente ligado al producto
-            Inventario::create([
-                'idproducto'    => $producto->id,
-                'idnegocio'     => $negocio->id,
-                'stock'         => $stockInicial,
-                'stock_minimo'  => $stockMinimo,
-                'en_produccion' => 0,
-                'estado'        => $estadoInicial
-            ]);
+                if (!$plan) {
+                    abort(403, 'No tienes una suscripción activa. Activa un plan para registrar productos.');
+                }
 
-            return response()->json($producto->load(['marca', 'inventario']), 201);
+                // Validar que el plan sea reconocido.
+                if (!in_array($plan, ['basico', 'estandar', 'premium'])) {
+                    abort(403, 'El plan de suscripción no es válido.');
+                }
+
+                // Límite de 75 productos para Básico.
+                if ($plan === 'basico') {
+
+                    $totalProductos = Producto::where(
+                        'idnegocio',
+                        $negocio->id
+                    )->count();
+
+                    if ($totalProductos >= 75) {
+                        abort(403, 'Has alcanzado el límite de 75 productos del plan Básico. Cambia a Estándar o Premium para registrar más productos.');
+                    }
+                }
+
+                // Obtener valores del inventario.
+                $stockInicial = $request->input('stock', 0);
+
+                // Básico utiliza un punto de reorden fijo de 10.
+                // Estándar y Premium pueden configurarlo.
+                $stockMinimo = $plan === 'basico'
+                    ? 10
+                    : $request->input('stock_minimo', 10);
+
+                // Calcular estado del inventario.
+                $estadoInicial = $stockInicial <= 0
+                    ? 'Agotado'
+                    : (
+                        $stockInicial <= $stockMinimo
+                            ? 'Bajo'
+                            : 'Disponible'
+                    );
+
+                // Los datos de inventario no pertenecen a productos.
+                unset(
+                    $validated['stock'],
+                    $validated['stock_minimo']
+                );
+
+                // Asignar negocio y estado.
+                $validated['idnegocio'] = $negocio->id;
+                $validated['status'] = 1;
+
+                // Crear producto.
+                $nuevoProducto = Producto::create($validated);
+
+                // Crear inventario relacionado.
+                Inventario::create([
+                    'idproducto'    => $nuevoProducto->id,
+                    'idnegocio'     => $negocio->id,
+                    'stock'         => $stockInicial,
+                    'stock_minimo'  => $stockMinimo,
+                    'en_produccion' => 0,
+                    'estado'        => $estadoInicial
+                ]);
+
+                return $nuevoProducto->load([
+                    'marca',
+                    'inventario'
+                ]);
+            });
+
+            return response()->json($producto, 201);
+
+        } catch (ValidationException $e) {
+            throw $e;
+
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return response()->json([
+                'error' => $e->getMessage()
+            ], $e->getStatusCode());
 
         } catch (\Exception $e) {
 
@@ -117,19 +215,18 @@ class ProductoController extends Controller
             ]);
 
             return response()->json([
-                'error' => $e->getMessage()
+                'error' => 'Error al crear el producto'
             ], 500);
         }
     }
 
     /**
-     * EDITAR PRODUCTO
+     * EDITAR PRODUCTO.
      */
     public function update(Request $request, $id)
     {
         try {
 
-            // Obtener negocio real del usuario
             $negocio = $this->obtenerNegocioUsuario($request);
 
             if (!$negocio) {
@@ -138,7 +235,6 @@ class ProductoController extends Controller
                 ], 404);
             }
 
-            // Buscar producto dentro del negocio
             $producto = Producto::where('id', $id)
                 ->where('idnegocio', $negocio->id)
                 ->first();
@@ -153,33 +249,89 @@ class ProductoController extends Controller
                 'nombre'       => 'required|string',
                 'idmarca'      => 'required|integer',
                 'tipoProducto' => 'required|string',
-                'precio'       => 'required|numeric',
+                'precio'       => 'required|numeric|min:0',
                 'stock'        => 'sometimes|integer|min:0',
                 'stock_minimo' => 'sometimes|integer|min:0',
             ]);
 
-            // Actualizar datos del producto
-            $producto->update($validated);
+            $plan = $this->obtenerTipoPlan($negocio->id);
 
-            // Actualizar también el inventario si el usuario modificó stock o stock_minimo
-            $inventario = Inventario::where('idproducto', $producto->id)->first();
-            if ($inventario) {
-                $nuevoStock = $request->has('stock') ? $request->stock : $inventario->stock;
-                $nuevoMinimo = $request->has('stock_minimo') ? $request->stock_minimo : $inventario->stock_minimo;
-                
-                $nuevoEstado = $nuevoStock <= 0 ? 'Agotado' : ($nuevoStock <= $nuevoMinimo ? 'Bajo' : 'Disponible');
-
-                $inventario->update([
-                    'stock'        => $nuevoStock,
-                    'stock_minimo' => $nuevoMinimo,
-                    'estado'       => $nuevoEstado
-                ]);
+            if (!$plan || !in_array($plan, [
+                'basico',
+                'estandar',
+                'premium'
+            ])) {
+                return response()->json([
+                    'error' => 'No tienes una suscripción activa o tu plan no es válido.'
+                ], 403);
             }
+
+            DB::transaction(function () use (
+                $producto,
+                $validated,
+                $request,
+                $plan
+            ) {
+
+                $inventario = Inventario::where(
+                    'idproducto',
+                    $producto->id
+                )->first();
+
+                $nuevoStock = $request->has('stock')
+                    ? $request->input('stock')
+                    : ($inventario->stock ?? 0);
+
+                if ($plan === 'basico') {
+
+                    // Básico no puede modificar el punto de reorden.
+                    $nuevoMinimo = 10;
+
+                } else {
+
+                    $nuevoMinimo = $request->has('stock_minimo')
+                        ? $request->input('stock_minimo')
+                        : ($inventario->stock_minimo ?? 10);
+                }
+
+                $nuevoEstado = $nuevoStock <= 0
+                    ? 'Agotado'
+                    : (
+                        $nuevoStock <= $nuevoMinimo
+                            ? 'Bajo'
+                            : 'Disponible'
+                    );
+
+                // Evitar guardar los campos de inventario en productos.
+                unset(
+                    $validated['stock'],
+                    $validated['stock_minimo']
+                );
+
+                // Actualizar producto.
+                $producto->update($validated);
+
+                // Actualizar inventario.
+                if ($inventario) {
+
+                    $inventario->update([
+                        'stock'        => $nuevoStock,
+                        'stock_minimo' => $nuevoMinimo,
+                        'estado'       => $nuevoEstado
+                    ]);
+                }
+            });
 
             return response()->json([
                 'message' => 'Producto actualizado correctamente',
-                'producto' => $producto->load(['marca', 'inventario'])
+                'producto' => $producto->fresh()->load([
+                    'marca',
+                    'inventario'
+                ])
             ]);
+
+        } catch (ValidationException $e) {
+            throw $e;
 
         } catch (\Exception $e) {
 
@@ -191,19 +343,18 @@ class ProductoController extends Controller
             ]);
 
             return response()->json([
-                'error' => $e->getMessage()
+                'error' => 'Error al actualizar el producto'
             ], 500);
         }
     }
 
     /**
-     * ELIMINAR PRODUCTO
+     * ELIMINAR PRODUCTO.
      */
     public function destroy(Request $request, $id)
     {
         try {
 
-            // Obtener negocio real del usuario
             $negocio = $this->obtenerNegocioUsuario($request);
 
             if (!$negocio) {
@@ -212,7 +363,6 @@ class ProductoController extends Controller
                 ], 404);
             }
 
-            // Buscar producto dentro del negocio
             $producto = Producto::where('id', $id)
                 ->where('idnegocio', $negocio->id)
                 ->first();
@@ -223,11 +373,17 @@ class ProductoController extends Controller
                 ], 404);
             }
 
-            // Eliminar inventario relacionado
-            Inventario::where('idproducto', $producto->id)->delete();
+            DB::transaction(function () use ($producto) {
 
-            // Eliminar producto
-            $producto->delete();
+                // Eliminar inventario relacionado.
+                Inventario::where(
+                    'idproducto',
+                    $producto->id
+                )->delete();
+
+                // Eliminar producto.
+                $producto->delete();
+            });
 
             return response()->json([
                 'message' => 'Producto eliminado correctamente'
@@ -243,7 +399,7 @@ class ProductoController extends Controller
             ]);
 
             return response()->json([
-                'error' => $e->getMessage()
+                'error' => 'Error al eliminar el producto'
             ], 500);
         }
     }

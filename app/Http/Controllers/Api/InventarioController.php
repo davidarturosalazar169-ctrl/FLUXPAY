@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Inventario;
 use App\Models\Producto;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class InventarioController extends Controller
 {
@@ -98,39 +99,82 @@ class InventarioController extends Controller
 /**
  * Obtener productos que alcanzaron su punto de reorden (Stock Bajo o Agotado)
  */
+
+/**
+ * Obtener productos que alcanzaron su punto de reorden.
+ * Exclusivo para el plan Premium.
+ */
 public function alertasReorden(Request $request)
 {
     try {
+
         $user = $request->user();
-        
+
         if (!$user) {
-            return response()->json(['error' => 'No autorizado'], 401);
+            return response()->json([
+                'error' => 'No autorizado'
+            ], 401);
         }
 
-        $negocio = \App\Models\Negocio::where('iduser', $user->id)->first();
+        // Obtener negocio del usuario.
+        $negocio = \App\Models\Negocio::where(
+            'iduser',
+            $user->id
+        )->first();
 
         if (!$negocio) {
-            return response()->json(['error' => 'El usuario no tiene un negocio asociado'], 404);
+            return response()->json([
+                'error' => 'El usuario no tiene un negocio asociado'
+            ], 404);
         }
 
-        // Consulta directa y segura de inventario con stock bajo o agotado
+        // Consultar suscripción activa.
+        $suscripcion = DB::table('planesnegocio as pn')
+            ->join('plan as p', 'p.id', '=', 'pn.idplan')
+            ->where('pn.idnegocio', $negocio->id)
+            ->where('pn.status', 'activa')
+            ->where('pn.fecha_inicio', '<=', now())
+            ->where('pn.fecha_fin', '>', now())
+            ->orderByDesc('pn.fecha_fin')
+            ->select('p.nombre as nombre_plan')
+            ->first();
+
+        // Verificar que tenga una suscripción activa.
+        if (!$suscripcion) {
+            return response()->json([
+                'error' => 'No tienes una suscripción activa.'
+            ], 403);
+        }
+
+        // Solamente Premium puede consultar alertas.
+        if (strtolower(trim($suscripcion->nombre_plan)) !== 'premium') {
+            return response()->json([
+                'error' => 'Las alertas de inventario están disponibles únicamente en el plan Premium.'
+            ], 403);
+        }
+
+        // Consultar inventario que alcanzó su punto de reorden.
         $alertas = Inventario::with(['producto.marca'])
             ->where('idnegocio', $negocio->id)
-            ->where(function($query) {
-                $query->where('estado', 'Bajo')
-                      ->orWhere('estado', 'Agotado')
-                      ->orWhere('stock', '<=', 10);
-            })
+            ->whereColumn('stock', '<=', 'stock_minimo')
             ->get();
 
         return response()->json([
-            "total_alertas" => $alertas->count(),
-            "alertas" => $alertas
+            'total_alertas' => $alertas->count(),
+            'alertas' => $alertas
         ]);
 
     } catch (\Exception $e) {
-        \Log::error('ERROR EN ALERTAS REORDEN: ' . $e->getMessage());
-        return response()->json(['error' => $e->getMessage()], 500);
+
+        \Log::error('ERROR EN ALERTAS REORDEN', [
+            'mensaje' => $e->getMessage(),
+            'archivo' => $e->getFile(),
+            'linea' => $e->getLine()
+        ]);
+
+        return response()->json([
+            'error' => 'Error al consultar las alertas de inventario'
+        ], 500);
     }
 }
 }

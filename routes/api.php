@@ -159,12 +159,10 @@ Route::middleware('auth:sanctum')->prefix('tienda/dashboard')->group(function ()
 Route::get('/tickets', [GenerarTicketController::class, 'index']);
 Route::post('/tickets', [GenerarTicketController::class, 'store']);
 
-/*
-|--------------------------------------------------------------------------
-| MOVIMIENTOS
-|--------------------------------------------------------------------------
-*/
-Route::get('/movimientos', [MovimientoController::class, 'index']);
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/movimientos', [MovimientoController::class, 'index']);
+    Route::get('/movimientos/{id}', [MovimientoController::class, 'show']);
+});
 
 /*
 |--------------------------------------------------------------------------
@@ -184,64 +182,91 @@ Route::get('/render-status', [RenderControllerPrueba::class, 'renderStatus']);
 
 use App\Http\Controllers\StripeQRController;
 
-Route::post(
-    '/crear-pedido',
-    [StripeQRController::class,'crearPedido']
-);
+Route::middleware('auth:sanctum')->group(function () {
 
+    Route::post('/crear-pedido', [StripeQRController::class, 'crearPedido']);
 
-Route::get(
-    '/pedido/{id}',
-    [StripeQRController::class,'obtenerPedido']
-);
+    Route::post('/crear-checkout', [StripeQRController::class, 'crearCheckout']);
 
-Route::post('/crear-checkout', [StripeQRController::class, 'crearCheckout']);
+    Route::post('/confirmar-pago-stripe', [StripeQRController::class, 'confirmarPago']);
 
-Route::post('/confirmar-pago-stripe', [StripeQRController::class, 'confirmarPago']);
+});
+
+// Obtener pedido desde el QR
+Route::get('/pedido/{id}', [StripeQRController::class, 'obtenerPedido']);
 
 use App\Http\Controllers\ClienteNegocioController;
 
-Route::get('/clientes-negocios', [
-    ClienteNegocioController::class,
-    'index'
-]);
+/*
+|--------------------------------------------------------------------------
+| CLIENTES DEL NEGOCIO
+|--------------------------------------------------------------------------
+*/
+/*
+|--------------------------------------------------------------------------
+| CLIENTES DEL NEGOCIO - SOLO PREMIUM
+|--------------------------------------------------------------------------
+*/
+Route::middleware('auth:sanctum')->group(function () {
 
-Route::post('/clientes-negocios', [
-    ClienteNegocioController::class,
-    'store'
-]);
-Route::put('/clientes-negocios/{id}', [
-    ClienteNegocioController::class,
-    'update'
-]);
+    Route::get('/clientes-negocios', [
+        ClienteNegocioController::class,
+        'index'
+    ]);
 
-Route::delete('/clientes-negocios/{id}', [
-    ClienteNegocioController::class,
-    'destroy'
-]);
+    Route::post('/clientes-negocios', [
+        ClienteNegocioController::class,
+        'store'
+    ]);
+
+    Route::put('/clientes-negocios/{id}', [
+        ClienteNegocioController::class,
+        'update'
+    ]);
+
+    Route::delete('/clientes-negocios/{id}', [
+        ClienteNegocioController::class,
+        'destroy'
+    ]);
+
+});
 
 
 use App\Http\Controllers\PuntosClienteController;
 
-// Sistema de puntos de clientes
-Route::get('/clientes-negocios/{id}/puntos', [
-    PuntosClienteController::class,
-    'consultar'
-]);
+/*
+|--------------------------------------------------------------------------
+| SISTEMA DE PUNTOS - SOLO PREMIUM
+|--------------------------------------------------------------------------
+*/
+Route::middleware('auth:sanctum')->group(function () {
 
-Route::post('/clientes-negocios/puntos/acumular', [
-    PuntosClienteController::class,
-    'acumular'
-]);
+    Route::get('/clientes-negocios/{id}/puntos', [
+        PuntosClienteController::class,
+        'consultar'
+    ]);
 
-Route::post('/clientes-negocios/puntos/canjear', [
-    PuntosClienteController::class,
-    'canjear'
-]);
+    Route::post('/clientes-negocios/puntos/acumular', [
+        PuntosClienteController::class,
+        'acumular'
+    ]);
 
-Route::get('/clientes-negocios/puntos/configuracion', [PuntosClienteController::class, 'consultarConfiguracion']);
+    Route::post('/clientes-negocios/puntos/canjear', [
+        PuntosClienteController::class,
+        'canjear'
+    ]);
 
-Route::post('/clientes-negocios/puntos/configuracion', [PuntosClienteController::class, 'guardarConfiguracion']);
+    Route::get('/clientes-negocios/puntos/configuracion', [
+        PuntosClienteController::class,
+        'consultarConfiguracion'
+    ]);
+
+    Route::post('/clientes-negocios/puntos/configuracion', [
+        PuntosClienteController::class,
+        'guardarConfiguracion'
+    ]);
+
+});
 
 use App\Http\Controllers\MetabaseController;
 
@@ -249,11 +274,20 @@ Route::get('/metabase/token', [MetabaseController::class, 'token']);
 
 use App\Http\Controllers\StripeOxxoController;
 
-Route::post('/crear-pago-oxxo', [
+Route::middleware('auth:sanctum')->post('/crear-pago-oxxo', [
     StripeOxxoController::class,
     'crear'
 ]);
 
+Route::middleware('auth:sanctum')->post(
+    '/oxxo/{id}/completar',
+    [StripeOxxoController::class, 'completarManual']
+);
+
+Route::post(
+    '/stripe/webhook-oxxo',
+    [StripeOxxoController::class, 'webhookOxxo']
+);
 
 use App\Http\Controllers\ApiKeyController;
 
@@ -295,3 +329,60 @@ Route::get(
 use App\Http\Controllers\SupersetController;
 
 Route::get('/superset/guest-token', [SupersetController::class, 'guestToken']);
+
+use App\Http\Controllers\SuscripcionController;
+use App\Http\Controllers\SuscripcionStripeController;
+use App\Http\Controllers\SuscripcionWebhookController;
+use App\Http\Controllers\Api\DireccionController;
+use App\Http\Controllers\Api\CambioPasswordController;
+
+/*
+|--------------------------------------------------------------------------
+| SUSCRIPCIONES
+|--------------------------------------------------------------------------
+*/
+
+Route::middleware('auth:sanctum')->get(
+    '/negocio/suscripcion',
+    [SuscripcionController::class, 'index']
+);
+
+Route::middleware('auth:sanctum')->post(
+    '/negocio/suscripcion/checkout',
+    [SuscripcionStripeController::class, 'crearCheckout']
+);
+
+Route::middleware('auth:sanctum')->post(
+    '/negocio/suscripcion/recuperar',
+    [SuscripcionStripeController::class, 'recuperarPago']
+);
+
+Route::post(
+    '/negocio/suscripcion/webhook',
+    [SuscripcionWebhookController::class, 'recibir']
+);
+
+/*
+|--------------------------------------------------------------------------
+| DIRECCIÓN Y CAMBIO DE CONTRASEÑA
+|--------------------------------------------------------------------------
+*/
+
+Route::middleware('auth:sanctum')->group(function () {
+
+    Route::get(
+        '/negocios/{id}/direccion',
+        [DireccionController::class, 'show']
+    );
+
+    Route::put(
+        '/negocios/{id}/direccion',
+        [DireccionController::class, 'update']
+    );
+
+    Route::put(
+        '/usuario/cambiar-password',
+        [CambioPasswordController::class, 'actualizar']
+    );
+
+});
