@@ -15,6 +15,7 @@ class PedidoApiKey extends Model
         'monto',
         'stripe_payment_intent',
         'status',
+        'return_url',
     ];
 
     protected function casts(): array

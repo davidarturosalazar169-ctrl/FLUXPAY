@@ -325,7 +325,7 @@ Route::get(
     '/integraciones/obtener-pago/{id}',
     [ApiPagoExternoController::class, 'obtenerPago']
 );
-
+Route::post('/integraciones/stripe-webhook', [ApiPagoExternoController::class, 'webhookStripe']);
 use App\Http\Controllers\SupersetController;
 
 Route::get('/superset/guest-token', [SupersetController::class, 'guestToken']);
