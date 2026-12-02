@@ -24,4 +24,9 @@ class PedidoApiKey extends Model
             'monto' => 'decimal:2',
         ];
     }
+
+    public function detalles()
+    {
+        return $this->hasMany(DetallePedidoApiKey::class, 'pedido_api_id');
+    }
 }
