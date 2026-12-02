@@ -386,3 +386,8 @@ Route::middleware('auth:sanctum')->group(function () {
     );
 
 });
+
+Route::get(
+    '/integraciones/historial',
+    [ApiQrController::class, 'historial']
+);

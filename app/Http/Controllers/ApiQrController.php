@@ -115,5 +115,28 @@ $pedido = DB::transaction(function () use ($datos, $clave) {
         'status' => $pedido->status,
     ], 201);
 }
+public function historial()
+{
+    $pedidos = PedidoApiKey::query()
+        ->join(
+            'api_keys_negocios as a',
+            'a.id',
+            '=',
+            'pedidos_apikey.api_key_negocio_id'
+        )
+        ->select(
+            'pedidos_apikey.*',
+            'a.nombre as nombre_negocio_externo'
+        )
+        ->with('detalles')
+        ->orderByDesc('pedidos_apikey.created_at')
+        ->paginate(10);
+
+    return response()->json([
+        'success' => true,
+        'mensaje' => 'Historial consultado correctamente',
+        'pedidos' => $pedidos
+    ]);
+}
 
 }

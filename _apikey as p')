@@ -1,0 +1,83 @@
+[90m= [39m[34;4mIlluminate\Support\Collection[39;24m {#6234
+    [34mall[39m: [
+      {#6232
+        +"[1mid[22m": [35m10[39m,
+        +"[1mapi_key_negocio_id[22m": [35m1[39m,
+        +"[1mnegocio_externo_id[22m": "[32mNEGOCIO-EPIFORA[39m",
+        +"[1mnombre_api_key[22m": "[32mOphelina[39m",
+      },
+      {#6227
+        +"[1mid[22m": [35m9[39m,
+        +"[1mapi_key_negocio_id[22m": [35m1[39m,
+        +"[1mnegocio_externo_id[22m": "[32mNEGOCIO-EPIFORA[39m",
+        +"[1mnombre_api_key[22m": "[32mOphelina[39m",
+      },
+      {#6230
+        +"[1mid[22m": [35m8[39m,
+        +"[1mapi_key_negocio_id[22m": [35m1[39m,
+        +"[1mnegocio_externo_id[22m": "[32mNEGOCIO-EPIFORA[39m",
+        +"[1mnombre_api_key[22m": "[32mOphelina[39m",
+      },
+      {#6228
+        +"[1mid[22m": [35m7[39m,
+        +"[1mapi_key_negocio_id[22m": [35m1[39m,
+        +"[1mnegocio_externo_id[22m": "[32mNEGOCIO-EPIFORA[39m",
+        +"[1mnombre_api_key[22m": "[32mOphelina[39m",
+      },
+      {#6225
+        +"[1mid[22m": [35m6[39m,
+        +"[1mapi_key_negocio_id[22m": [35m1[39m,
+        +"[1mnegocio_externo_id[22m": "[32mNEGOCIO-EPIFORA[39m",
+        +"[1mnombre_api_key[22m": "[32mOphelina[39m",
+      },
+      {#6224
+        +"[1mid[22m": [35m5[39m,
+        +"[1mapi_key_negocio_id[22m": [35m1[39m,
+        +"[1mnegocio_externo_id[22m": "[32mNEGOCIO-EPIFORA[39m",
+        +"[1mnombre_api_key[22m": "[32mOphelina[39m",
+      },
+      {#6226
+        +"[1mid[22m": [35m4[39m,
+        +"[1mapi_key_negocio_id[22m": [35m1[39m,
+        +"[1mnegocio_externo_id[22m": "[32mNEGOCIO-EPIFORA[39m",
+        +"[1mnombre_api_key[22m": "[32mOphelina[39m",
+      },
+      {#6158
+        +"[1mid[22m": [35m2[39m,
+        +"[1mapi_key_negocio_id[22m": [35m1[39m,
+        +"[1mnegocio_externo_id[22m": "[32mNEGOCIO-EPIFORA[39m",
+        +"[1mnombre_api_key[22m": "[32mOphelina[39m",
+      },
+      {#6159
+        +"[1mid[22m": [35m3[39m,
+        +"[1mapi_key_negocio_id[22m": [35m1[39m,
+        +"[1mnegocio_externo_id[22m": "[32mNEGOCIO-EPIFORA[39m",
+        +"[1mnombre_api_key[22m": "[32mOphelina[39m",
+      },
+      {#6160
+        +"[1mid[22m": [35m1[39m,
+        +"[1mapi_key_negocio_id[22m": [35m1[39m,
+        +"[1mnegocio_externo_id[22m": "[32mNEGOCIO-EPIFORA[39m",
+        +"[1mnombre_api_key[22m": "[32mOphelina[39m",
+      },
+      {#6161
+        +"[1mid[22m": [35m12[39m,
+        +"[1mapi_key_negocio_id[22m": [35m2[39m,
+        +"[1mnegocio_externo_id[22m": "[32m1[39m",
+        +"[1mnombre_api_key[22m": "[32mOphaline[39m",
+      },
+      {#6162
+        +"[1mid[22m": [35m13[39m,
+        +"[1mapi_key_negocio_id[22m": [35m2[39m,
+        +"[1mnegocio_externo_id[22m": "[32m1[39m",
+        +"[1mnombre_api_key[22m": "[32mOphaline[39m",
+      },
+      {#6163
+        +"[1mid[22m": [35m11[39m,
+        +"[1mapi_key_negocio_id[22m": [35m2[39m,
+        +"[1mnegocio_externo_id[22m": "[32m1[39m",
+        +"[1mnombre_api_key[22m": "[32mOphaline[39m",
+      },
+    ],
+  }
+
