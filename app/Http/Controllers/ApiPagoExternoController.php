@@ -252,40 +252,49 @@ class ApiPagoExternoController extends Controller
         ]);
     }
 
-    public function obtenerPago($id)
-    {
-        $pedido = PedidoApiKey::find($id);
+public function obtenerPago($id)
+{
+    $pedido = PedidoApiKey::with('detalles')->find($id);
 
-        if (!$pedido || !$pedido->stripe_payment_intent) {
-            return response()->json([
-                'success' => false,
-                'mensaje' => 'Pago no encontrado'
-            ], 404);
-        }
-
-        try {
-            Stripe::setApiKey(env('STRIPE_SECRET'));
-
-            $paymentIntent = PaymentIntent::retrieve(
-                $pedido->stripe_payment_intent
-            );
-
-            return response()->json([
-                'success' => true,
-                'pedido_id' => $pedido->id,
-                'monto' => $pedido->monto,
-                'client_secret' => $paymentIntent->client_secret,
-                'status' => $paymentIntent->status,
-                'return_url' => $pedido->return_url,
-            ]);
-
-        } catch (\Throwable $e) {
-            return response()->json([
-                'success' => false,
-                'mensaje' => 'Error al recuperar el pago'
-            ], 500);
-        }
+    if (!$pedido || !$pedido->stripe_payment_intent) {
+        return response()->json([
+            'success' => false,
+            'mensaje' => 'Pago no encontrado'
+        ], 404);
     }
+
+    try {
+        Stripe::setApiKey(env('STRIPE_SECRET'));
+
+        $paymentIntent = PaymentIntent::retrieve(
+            $pedido->stripe_payment_intent
+        );
+
+        return response()->json([
+            'success' => true,
+            'pedido_id' => $pedido->id,
+            'monto' => $pedido->monto,
+            'productos' => $pedido->detalles->map(function ($detalle) {
+                return [
+                    'nombre' => $detalle->nombre_producto,
+                    'referencia' => $detalle->referencia_producto,
+                    'cantidad' => $detalle->cantidad,
+                    'precio_unitario' => $detalle->precio_unitario,
+                    'subtotal' => $detalle->subtotal,
+                ];
+            }),
+            'client_secret' => $paymentIntent->client_secret,
+            'status' => $paymentIntent->status,
+            'return_url' => $pedido->return_url,
+        ]);
+
+    } catch (\Throwable $e) {
+        return response()->json([
+            'success' => false,
+            'mensaje' => 'Error al recuperar el pago'
+        ], 500);
+    }
+}
 
     /**
      * Solo permite regresar al dominio autorizado de Ophelina.
